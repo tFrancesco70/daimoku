@@ -1,4 +1,4 @@
-const CACHE = 'daimoku-v5';
+const CACHE = 'daimoku-v6';
 const FILES = ['./', './manifest.json', './Crane_192.png', './Crane_256.png'];
 
 self.addEventListener('install', e => {
@@ -11,15 +11,17 @@ self.addEventListener('activate', e => {
   ).then(() => self.clients.claim()));
 });
 
-// Network first: try network, fall back to cache
+// Network first, solo per i file dell'app (stessa origine, GET).
+// Le chiamate a Supabase non passano mai dalla cache.
 self.addEventListener('fetch', e => {
+  const req = e.request;
+  if (req.method !== 'GET' || new URL(req.url).origin !== self.location.origin) return;
   e.respondWith(
-    fetch(e.request)
+    fetch(req)
       .then(res => {
-        const clone = res.clone();
-        caches.open(CACHE).then(c => c.put(e.request, clone));
+        if (res.ok) { const clone = res.clone(); caches.open(CACHE).then(c => c.put(req, clone)); }
         return res;
       })
-      .catch(() => caches.match(e.request))
+      .catch(() => caches.match(req))
   );
 });

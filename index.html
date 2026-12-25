@@ -234,6 +234,21 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 .sound-opt-play svg { width: 14px; height: 14px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+.session-btn.day { grid-column: 1 / -1; flex-direction: row; justify-content: space-between; padding: 18px 22px; min-height: 76px; background: var(--accent-soft); border-color: rgba(214,181,122,0.35); }
+.session-btn.day .s-num { font-size: 30px; font-weight: 600; color: var(--accent); letter-spacing: 0; }
+.session-btn.day .s-unit { font-size: 14px; color: var(--accent); }
+.sync-line { display: flex; justify-content: space-between; align-items: center; font-size: 12px; font-weight: 500; color: var(--text3); padding: 2px 4px; }
+.sync-line button { background: none; border: none; color: var(--text3); font: inherit; padding: 8px 4px; cursor: pointer; }
+.sync-line .st-ok { color: var(--success); } .sync-line .st-err { color: var(--danger); }
+.login-overlay { display: none; position: fixed; inset: 0; z-index: 300; background: var(--bg); align-items: center; justify-content: center; padding: 24px; }
+.login-overlay.open { display: flex; }
+.login-box { width: 100%; max-width: 340px; display: flex; flex-direction: column; gap: 16px; }
+.login-title { font-weight: 600; font-size: 32px; color: var(--text); }
+.login-sub { font-size: 14px; color: var(--text3); margin-top: -10px; }
+.login-err { min-height: 18px; font-size: 13px; color: var(--danger); }
+.login-btn { min-height: 54px; border-radius: 27px; border: none; background: var(--accent); color: var(--ink); font-family: inherit; font-size: 16px; font-weight: 700; cursor: pointer; }
+.login-btn:disabled { opacity: 0.5; }
 </style>
 </head>
 <body>
@@ -244,6 +259,7 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
     <div class="daily-strip" id="sessions-daily-strip" style="display:none"></div>
     <div class="sessions-label">scegli la durata</div>
     <div class="sessions-grid" id="sessions-grid"></div>
+    <div class="sync-line" id="sync-line"></div>
   </div>
 
   <!-- TIMER -->
@@ -506,6 +522,17 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 
 <div id="toast"></div>
 
+<div id="login-overlay" class="login-overlay">
+  <form class="login-box" id="login-form" onsubmit="return doLogin(event)">
+    <div class="login-title">Daimoku</div>
+    <div class="login-sub">accedi per sincronizzare</div>
+    <div class="field"><label for="login-email">Email</label><input id="login-email" type="email" autocomplete="username" required></div>
+    <div class="field"><label for="login-pass">Password</label><input id="login-pass" type="password" autocomplete="current-password" required></div>
+    <div class="login-err" id="login-err"></div>
+    <button type="submit" class="login-btn" id="login-btn">Entra</button>
+  </form>
+</div>
+
 <script>
 // ─── COSTANTI ─────────────────────────────────────────
 const DAIMOKU_PER_MIN = 50;
@@ -520,27 +547,202 @@ const SOUNDS = [
   { id: 'gong',     label: 'Gong' },
   { id: 'silent',   label: 'Silenzio' },
 ];
-let currentSound = localStorage.getItem('dmk_sound') || 'tibetan';
+let currentSound = localStorage.getItem('dmk2_sound') || localStorage.getItem('dmk_sound') || 'tibetan';
 let pendingSound = currentSound;
 
 // ─── STATE ────────────────────────────────────────────
-let sessionDurations = JSON.parse(localStorage.getItem('dmk_durations') || 'null') || [5,10,15,20,30,35,45,60,80,90,120];
-let history = JSON.parse(localStorage.getItem('dmk_history') || '[]');
+let sessionDurations = JSON.parse(localStorage.getItem('dmk2_durations') || localStorage.getItem('dmk_durations') || 'null') || [5,10,15,20,30,35,45,60,80,90,120];
+let history = JSON.parse(localStorage.getItem('dmk2_history') || '[]');
 // migrate old single goal to array
 let goals = (()=>{
-  const arr = localStorage.getItem('dmk_goals');
+  const arr = localStorage.getItem('dmk2_goals');
   if (arr) return JSON.parse(arr);
-  const old = localStorage.getItem('dmk_goal');
-  if (old) { const g=JSON.parse(old); return g ? [g] : []; }
   return [];
 })();
 // daily target — standalone, migrated from first goal that had dailyMins
 let dailyMins = (()=>{
-  const d = localStorage.getItem('dmk_daily');
+  const d = localStorage.getItem('dmk2_daily');
   if (d) return parseInt(d) || 0;
   const g = goals.find(g => g.dailyMins);
   return g ? g.dailyMins : 0;
 })();
+
+
+// ─── SYNC (Supabase, local-first) ────────────────────
+const SB_URL = 'https://thbibkcslivgqwledcye.supabase.co';
+const SB_KEY = 'sb_publishable_uqBR96yQSBhZ2-CerO_zBg_igDA1-X8';
+function newId() { return (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : Date.now().toString(36)+Math.random().toString(36).slice(2,10); }
+const jget = (k, d) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch(e) { return d; } };
+let auth = jget('dmk2_auth', null);
+let snap = jget('dmk2_snap', {});          // id -> firma dell'ultima versione nota al server
+let setMeta = jget('dmk2_setmeta', null);  // {json, at, synced}
+let syncState = 'idle', syncing = false, syncAgain = false, syncTimer = null;
+
+const sig = h => JSON.stringify([h.id, h.date, h.dur, !!h.completed, !!h.manual]);
+const rowOf = h => ({ id:h.id, user_id:auth.user.id, started_at:h.date, dur_secs:Math.round(h.dur), completed:!!h.completed, manual:!!h.manual, updated_at:new Date().toISOString() });
+const itemOf = r => { const h = { id:r.id, date:new Date(r.started_at).toISOString(), dur:r.dur_secs, completed:r.completed }; if (r.manual) h.manual = true; return h; };
+const settingsJson = () => JSON.stringify({ durations:sessionDurations, goals, daily:dailyMins, sound:currentSound });
+
+function noteSettings() {
+  const j = settingsJson();
+  if (!setMeta || setMeta.json !== j) { setMeta = { json:j, at:new Date().toISOString(), synced:false }; localStorage.setItem('dmk2_setmeta', JSON.stringify(setMeta)); }
+}
+
+function authStore(a) { auth = a; if (a) localStorage.setItem('dmk2_auth', JSON.stringify(a)); else localStorage.removeItem('dmk2_auth'); }
+async function authCall(grant, body) {
+  const r = await fetch(SB_URL + '/auth/v1/token?grant_type=' + grant, { method:'POST', headers:{ apikey:SB_KEY, 'Content-Type':'application/json' }, body:JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { const e = new Error(j.error_description || j.msg || j.message || ('HTTP ' + r.status)); e.status = r.status; throw e; }
+  return { access_token:j.access_token, refresh_token:j.refresh_token, expires_at:Math.floor(Date.now()/1000) + (j.expires_in||3600), user:{ id:j.user.id, email:j.user.email } };
+}
+async function getToken() {
+  if (!auth) throw new Error('no-auth');
+  if (auth.expires_at - 60 > Date.now()/1000) return auth.access_token;
+  try { authStore(await authCall('refresh_token', { refresh_token:auth.refresh_token })); }
+  catch(e) { if (e.status === 400 || e.status === 401 || e.status === 403) { authStore(null); showLogin(); } throw e; }
+  return auth.access_token;
+}
+async function rest(path, opt) {
+  const tok = await getToken();
+  const r = await fetch(SB_URL + '/rest/v1/' + path, Object.assign({}, opt, { headers:Object.assign({ apikey:SB_KEY, Authorization:'Bearer ' + tok, 'Content-Type':'application/json' }, (opt && opt.headers) || {}) }));
+  if (!r.ok) { const t = await r.text().catch(() => ''); const e = new Error('HTTP ' + r.status + ' ' + t.slice(0,120)); e.status = r.status; throw e; }
+  return r.status === 204 ? null : r.json().catch(() => null);
+}
+
+function pendingCount() {
+  let n = history.filter(h => snap[h.id] !== sig(h)).length;
+  const ids = new Set(history.map(h => h.id));
+  n += Object.keys(snap).filter(id => !ids.has(id)).length;
+  if (setMeta && !setMeta.synced) n++;
+  return n;
+}
+
+async function pushAll() {
+  const ids = new Set(history.map(h => h.id));
+  const del = Object.keys(snap).filter(id => !ids.has(id));
+  for (let i = 0; i < del.length; i += 50) {
+    const part = del.slice(i, i + 50);
+    await rest('daimoku_sessions?id=in.(' + part.map(x => '"' + x + '"').join(',') + ')', { method:'DELETE', headers:{ Prefer:'return=minimal' } });
+    part.forEach(id => delete snap[id]);
+    localStorage.setItem('dmk2_snap', JSON.stringify(snap));
+  }
+  const dirty = history.filter(h => snap[h.id] !== sig(h));
+  for (let i = 0; i < dirty.length; i += 100) {
+    const part = dirty.slice(i, i + 100);
+    await rest('daimoku_sessions?on_conflict=user_id,id', { method:'POST', headers:{ Prefer:'resolution=merge-duplicates,return=minimal' }, body:JSON.stringify(part.map(rowOf)) });
+    part.forEach(h => { snap[h.id] = sig(h); });
+    localStorage.setItem('dmk2_snap', JSON.stringify(snap));
+  }
+}
+
+async function pullAll() {
+  let rows = [];
+  for (let off = 0; ; off += 1000) {
+    const page = await rest('daimoku_sessions?select=id,started_at,dur_secs,completed,manual&order=started_at.desc&limit=1000&offset=' + off, { method:'GET' });
+    rows = rows.concat(page || []);
+    if (!page || page.length < 1000) break;
+  }
+  const remote = new Map(rows.map(r => [r.id, itemOf(r)]));
+  const local = new Map(history.map(h => [h.id, h]));
+  const merged = [];
+  remote.forEach((r, id) => {
+    const l = local.get(id);
+    if (l && sig(l) !== snap[id]) merged.push(l);        // modifica locale non ancora inviata
+    else { merged.push(r); snap[id] = sig(r); }
+  });
+  local.forEach((l, id) => { if (!remote.has(id) && !(id in snap)) merged.push(l); }); // nuove locali
+  Object.keys(snap).forEach(id => { if (!remote.has(id)) delete snap[id]; });             // eliminate altrove
+  merged.sort((a, b) => new Date(b.date) - new Date(a.date));
+  history = merged;
+  localStorage.setItem('dmk2_history', JSON.stringify(history));
+  localStorage.setItem('dmk2_snap', JSON.stringify(snap));
+}
+
+async function syncSettings() {
+  const uid = auth.user.id;
+  if (setMeta && !setMeta.synced) {
+    await rest('daimoku_settings?on_conflict=user_id', { method:'POST', headers:{ Prefer:'resolution=merge-duplicates,return=minimal' }, body:JSON.stringify({ user_id:uid, data:JSON.parse(setMeta.json), updated_at:setMeta.at }) });
+    setMeta.synced = true; localStorage.setItem('dmk2_setmeta', JSON.stringify(setMeta));
+    return;
+  }
+  const rows = await rest('daimoku_settings?select=data,updated_at', { method:'GET' });
+  if (rows && rows[0]) {
+    const j = JSON.stringify(rows[0].data);
+    const cur = settingsJson();
+    // il server vince solo se non ci sono modifiche locali in attesa
+    const d = rows[0].data;
+    const norm = JSON.stringify({ durations:d.durations||sessionDurations, goals:d.goals||[], daily:d.daily||0, sound:d.sound||currentSound });
+    if (norm !== cur) {
+      sessionDurations = d.durations || sessionDurations; goals = d.goals || []; dailyMins = d.daily || 0; currentSound = d.sound || currentSound;
+      localStorage.setItem('dmk2_durations', JSON.stringify(sessionDurations)); localStorage.setItem('dmk2_goals', JSON.stringify(goals));
+      localStorage.setItem('dmk2_daily', String(dailyMins)); localStorage.setItem('dmk2_sound', currentSound);
+    }
+    setMeta = { json:settingsJson(), at:rows[0].updated_at, synced:true };
+    localStorage.setItem('dmk2_setmeta', JSON.stringify(setMeta));
+  } else if (!setMeta) {
+    // primo accesso e nessuna impostazione sul server: invia quelle locali (durate migrate)
+    setMeta = { json:settingsJson(), at:new Date().toISOString(), synced:false };
+    localStorage.setItem('dmk2_setmeta', JSON.stringify(setMeta));
+    await syncSettings();
+  }
+}
+
+async function runSync() {
+  if (!auth) return;
+  if (syncing) { syncAgain = true; return; }
+  syncing = true; syncState = 'busy'; renderSyncLine();
+  try {
+    await pushAll();
+    await syncSettings();
+    if (!document.querySelector('.modal-overlay.open')) { await pullAll(); }
+    syncState = 'ok'; localStorage.setItem('dmk2_lastsync', String(Date.now()));
+  } catch(e) { syncState = (e.status || !navigator.onLine || e instanceof TypeError) ? 'off' : 'err'; if (e.status && e.status !== 401) syncState = 'err'; console.warn('sync', e); }
+  syncing = false;
+  refreshUI();
+  if (syncAgain) { syncAgain = false; scheduleSync(); }
+}
+function scheduleSync() { if (!auth) return; clearTimeout(syncTimer); syncTimer = setTimeout(runSync, 1200); if (syncState !== 'busy') { syncState = 'wait'; renderSyncLine(); } }
+
+function refreshUI() {
+  const active = document.querySelector('.screen.active');
+  if (!active) return;
+  if (active.id === 'screen-sessions') { renderSessions(); renderDailyStrip(); }
+  if (active.id === 'screen-history') renderHistory();
+  if (active.id === 'screen-goal') renderGoal();
+  renderSyncLine();
+}
+
+function renderSyncLine() {
+  const el = document.getElementById('sync-line');
+  if (!el) return;
+  const n = auth ? pendingCount() : 0;
+  const txt = { busy:'sincronizzo…', wait:'da sincronizzare', ok:'✓ sincronizzato', off:'offline · ' + n + ' in attesa', err:'errore di sincronizzazione', idle: n ? n + ' in attesa' : '' }[syncState];
+  const cls = syncState === 'ok' ? 'st-ok' : syncState === 'err' ? 'st-err' : '';
+  el.innerHTML = auth ? `<button class="${cls}" onclick="runSync()">${txt}</button><button onclick="doLogout()">Esci</button>` : '';
+}
+
+function showLogin() { document.getElementById('login-overlay').classList.add('open'); }
+function hideLogin() { document.getElementById('login-overlay').classList.remove('open'); }
+async function doLogin(ev) {
+  ev.preventDefault();
+  const b = document.getElementById('login-btn'), err = document.getElementById('login-err');
+  b.disabled = true; err.textContent = '';
+  try {
+    authStore(await authCall('password', { email:document.getElementById('login-email').value.trim(), password:document.getElementById('login-pass').value }));
+    document.getElementById('login-pass').value = '';
+    hideLogin(); runSync();
+  } catch(e) { err.textContent = (e instanceof TypeError) ? 'Nessuna connessione' : (e.status === 400 ? 'Email o password non corretti' : e.message); }
+  b.disabled = false;
+  return false;
+}
+function doLogout() {
+  const n = pendingCount();
+  if (!confirm(n ? 'Ci sono ' + n + ' modifiche non sincronizzate che andranno perse. Uscire?' : 'Uscire? I dati restano sul server.')) return;
+  ['dmk2_auth','dmk2_snap','dmk2_setmeta','dmk2_history','dmk2_goals','dmk2_daily','dmk2_durations','dmk2_sound','dmk2_timer','dmk2_lastsync'].forEach(k => localStorage.removeItem(k));
+  location.reload();
+}
+window.addEventListener('online', scheduleSync);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') scheduleSync(); });
 
 let currentDur = 0, totalSecs = 0, remainSecs = 0;
 let timerState = 'idle';
@@ -549,10 +751,14 @@ let wakeLock = null;
 let wakeLockEnabled = localStorage.getItem('dmk_wakelock') !== 'off';
 
 function save() {
-  localStorage.setItem('dmk_durations', JSON.stringify(sessionDurations));
-  localStorage.setItem('dmk_history', JSON.stringify(history));
-  localStorage.setItem('dmk_goals', JSON.stringify(goals));
-  localStorage.setItem('dmk_daily', String(dailyMins));
+  history.forEach(h => { if (!h.id) h.id = newId(); });
+  localStorage.setItem('dmk2_durations', JSON.stringify(sessionDurations));
+  localStorage.setItem('dmk2_history', JSON.stringify(history));
+  localStorage.setItem('dmk2_goals', JSON.stringify(goals));
+  localStorage.setItem('dmk2_daily', String(dailyMins));
+  localStorage.setItem('dmk2_sound', currentSound);
+  noteSettings();
+  scheduleSync();
 }
 
 // ─── WAKE LOCK TOGGLE ────────────────────────────────
@@ -582,7 +788,7 @@ function showScreen(name) {
   document.getElementById('bottom-nav').style.display = NAV_SCREENS.includes(name) ? 'flex' : 'none';
   if (name === 'history') renderHistory();
   if (name === 'goal') renderGoal();
-  if (name === 'sessions') renderDailyStrip();
+  if (name === 'sessions') { renderSessions(); renderDailyStrip(); renderSyncLine(); }
 }
 
 // ─── DAILY STRIP (sessions + timer) ──────────────────
@@ -623,6 +829,18 @@ function updateTimerDaily(extraSecs) {
 function renderSessions() {
   const grid = document.getElementById('sessions-grid');
   grid.innerHTML = '';
+  const dinfo = getDailyInfo();
+  const day = document.createElement('button');
+  day.className = 'session-btn day';
+  const dsub = !dinfo ? 'imposta il target' : dinfo.isDone ? 'target raggiunto ✓' : 'mancano ' + fmtHM(dinfo.remainSecs);
+  day.innerHTML = `<span class="s-num">Day</span><span class="s-unit">${dsub}</span>`;
+  day.addEventListener('click', () => {
+    const di = getDailyInfo();
+    if (!di) { showToast('Imposta prima il target in Obiettivo'); return; }
+    if (di.isDone) { showToast('Target giornaliero già raggiunto'); return; }
+    openTimer(di.remainSecs, 'Day · ' + fmtHM(di.remainSecs));
+  });
+  grid.appendChild(day);
   sessionDurations.forEach((min, i) => {
     const btn = document.createElement('button');
     btn.className = 'session-btn';
@@ -792,7 +1010,7 @@ function selectSound(id) {
 
 function confirmSound() {
   currentSound = pendingSound;
-  localStorage.setItem('dmk_sound', currentSound);
+  save();
   closeModal('modal-sound');
   updateSoundIcon();
   showToast('Suono salvato');
@@ -1176,7 +1394,7 @@ if ('serviceWorker' in navigator) {
 
 // ─── TIMER STATE PERSISTENCE ──────────────────────────
 function saveTimerState() {
-  localStorage.setItem('dmk_timer', JSON.stringify({
+  localStorage.setItem('dmk2_timer', JSON.stringify({
     currentDur, totalSecs, pausedElapsed,
     startedAt: timerState==='running' ? startedAt : null,
     timerState,
@@ -1185,11 +1403,11 @@ function saveTimerState() {
 }
 
 function clearTimerState() {
-  localStorage.removeItem('dmk_timer');
+  localStorage.removeItem('dmk2_timer');
 }
 
 function restoreTimerState() {
-  const raw = localStorage.getItem('dmk_timer');
+  const raw = localStorage.getItem('dmk2_timer');
   if (!raw) return false;
   const ts = JSON.parse(raw);
   if (!ts || ts.timerState==='done' || ts.timerState==='idle') { clearTimerState(); return false; }
@@ -1231,6 +1449,8 @@ function restoreTimerState() {
 renderSessions();
 renderDailyStrip();
 restoreTimerState();
+renderSyncLine();
+if (auth) runSync(); else showLogin();
 </script>
 </body>
 </html>
