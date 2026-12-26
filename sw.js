@@ -1,5 +1,5 @@
-const CACHE = 'daimoku-v10';
-const FILES = ['./', './manifest.json', './Crane_192.png', './Crane_256.png'];
+const CACHE = 'daimoku-v11';
+const FILES = ['./', './manifest.json', './Crane_192.png', './Crane_256.png', './Crane_512.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));

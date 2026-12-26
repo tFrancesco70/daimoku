@@ -6,7 +6,6 @@
   "display": "standalone",
   "background_color": "#0d0e12",
   "theme_color": "#0d0e12",
-  "orientation": "any",
   "icons": [
     {
       "src": "Crane_192.png",
@@ -17,6 +16,12 @@
     {
       "src": "Crane_256.png",
       "sizes": "256x256",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "Crane_512.png",
+      "sizes": "512x512",
       "type": "image/png",
       "purpose": "any maskable"
     }
