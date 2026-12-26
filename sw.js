@@ -1,4 +1,4 @@
-const CACHE = 'daimoku-v12';
+const CACHE = 'daimoku-v13';
 const FILES = ['./', './manifest.json', './Crane_192.png', './Crane_256.png', './Crane_512.png'];
 
 self.addEventListener('install', e => {
@@ -7,7 +7,7 @@ self.addEventListener('install', e => {
 
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys().then(keys =>
-    Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k)))
+    Promise.all(keys.filter(k => k.startsWith('daimoku-') && k !== CACHE).map(k => caches.delete(k)))
   ).then(() => self.clients.claim()));
 });
 
