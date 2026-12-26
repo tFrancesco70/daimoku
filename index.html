@@ -665,7 +665,13 @@ function setTargetLog(mins) {
   const last = targetLog[targetLog.length - 1];
   if (last.from === t) last.mins = mins; else if (last.mins !== mins) targetLog.push({ from:t, mins });
 }
-function targetFor(k) { let m = 0; for (const e of targetLog) { if (e.from <= k) m = e.mins; else break; } return m; }
+// se c'è un target attuale ma nessuna storia (dati creati prima del registro), vale da sempre
+function ensureTargetLog() {
+  if (!targetLog.length && dailyMins > 0) { targetLog = [{ from:'1970-01-01', mins:dailyMins }]; return true; }
+  return false;
+}
+ensureTargetLog();
+function targetFor(k) { ensureTargetLog(); let m = 0; for (const e of targetLog) { if (e.from <= k) m = e.mins; else break; } return m; }
 let snap = jget('dmk2_snap', {});          // id -> firma dell'ultima versione nota al server
 let setMeta = jget('dmk2_setmeta', null);  // {json, at, synced}
 let syncState = 'idle', syncing = false, syncAgain = false, syncTimer = null;
@@ -770,7 +776,9 @@ async function syncSettings() {
       localStorage.setItem('dmk2_daily', String(dailyMins)); localStorage.setItem('dmk2_sound', currentSound);
       localStorage.setItem('dmk2_targetlog', JSON.stringify(targetLog));
     }
-    setMeta = { json:settingsJson(), at:rows[0].updated_at, synced:true };
+    const fixed = ensureTargetLog();
+    if (fixed) localStorage.setItem('dmk2_targetlog', JSON.stringify(targetLog));
+    setMeta = { json:settingsJson(), at: fixed ? new Date().toISOString() : rows[0].updated_at, synced: !fixed };
     localStorage.setItem('dmk2_setmeta', JSON.stringify(setMeta));
   } else if (!setMeta) {
     // primo accesso e nessuna impostazione sul server: invia quelle locali (durate migrate)
@@ -787,6 +795,7 @@ async function runSync() {
   try {
     await pushAll();
     await syncSettings();
+    if (setMeta && !setMeta.synced) await syncSettings();
     if (!document.querySelector('.modal-overlay.open')) { await pullAll(); }
     syncState = 'ok'; localStorage.setItem('dmk2_lastsync', String(Date.now()));
   } catch(e) { syncState = (e.status || !navigator.onLine || e instanceof TypeError) ? 'off' : 'err'; if (e.status && e.status !== 401) syncState = 'err'; console.warn('sync', e); }
@@ -848,6 +857,7 @@ function save() {
   localStorage.setItem('dmk2_durations', JSON.stringify(sessionDurations));
   localStorage.setItem('dmk2_history', JSON.stringify(history));
   localStorage.setItem('dmk2_goals', JSON.stringify(goals));
+  ensureTargetLog();
   localStorage.setItem('dmk2_daily', String(dailyMins));
   localStorage.setItem('dmk2_targetlog', JSON.stringify(targetLog));
   localStorage.setItem('dmk2_sound', currentSound);
