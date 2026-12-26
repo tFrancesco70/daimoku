@@ -122,7 +122,8 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 .hi-date { font-size: 15px; font-weight: 600; color: var(--text); }
 .hi-date::first-letter { text-transform: uppercase; }
 .hi-time { font-size: 13px; color: var(--text3); margin-top: 3px; }
-.hi-right { display: flex; align-items: center; gap: 12px; }
+.hi-left { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.hi-ok-gap { width: 24px; flex-shrink: 0; }
 .hi-ok { width: 24px; height: 24px; border-radius: 50%; background: rgba(134,194,147,0.16); color: var(--success); display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
 .hi-ok svg { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
 .hi-dur { font-size: 19px; font-weight: 400; color: var(--accent); }
@@ -299,10 +300,10 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 #screen-history { overflow-y: auto; }
 #screen-history > * { flex-shrink: 0; }
 .history-list { flex: none; overflow: visible; }
-.hist-chart, .hc-card { margin: 12px 20px 0; padding: 14px 14px 12px; background: var(--bg2); border: 1px solid var(--border); border-radius: var(--radius); }
+.hist-chart, .hc-card { margin: 12px 20px 0; padding: 12px 12px 8px; background: var(--bg2); border: 1px solid var(--border); border-radius: var(--radius); }
 .hist-chart svg, .hc-card svg { display: block; }
 .hist-chart svg rect[onclick] { cursor: pointer; }
-.hc-cap { font-size: 13px; color: var(--text2); margin-top: 8px; min-height: 20px; line-height: 1.5; }
+.hc-cap { font-size: 13px; color: var(--text2); margin-top: 8px; line-height: 1.5; }
 .hc-cap b { color: var(--accent); font-weight: 600; }
 .c-ok { color: var(--success); font-weight: 700; }
 .hc-leg { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 8px; font-size: 11px; color: var(--text3); }
@@ -1230,15 +1231,16 @@ function renderHistChart() {
   });
   if (path) g += svgEl('path', { d:path, fill:'none', stroke:'var(--text)', 'stroke-width':1.3, 'stroke-dasharray':'4 3', opacity:0.75 });
   g += svgEl('text', { x:X0, y:122, 'font-size':10, fill:'var(--text3)' }, SHORT(histDays[0].d));
-  g += svgEl('text', { x:X1, y:122, 'text-anchor':'end', 'font-size':10, fill:'var(--text3)' }, 'oggi');
+  g += svgEl('text', { x:X1, y:122, 'text-anchor':'end', 'font-size':10, fill:'var(--text3)' }, SHORT(histDays[N - 1].d));
   histDays.forEach((x, i) => { g += svgEl('rect', { x:X0 + i * bw, y:Y0 - 4, width:bw, height:Y1 - Y0 + 8, fill:'transparent', onclick:'histPick(' + i + ')' }); });
-  const sel = histDays[histPicked >= 0 ? histPicked : N - 1];
-  const dl = sel.d.toLocaleDateString('it-IT', { weekday:'short', day:'numeric', month:'short' });
-  const ok = sel.tgt > 0 && sel.mins >= sel.tgt;
-  const cap = '<b>' + (histPicked >= 0 ? dl : 'Oggi') + '</b> · ' + fmtDur(Math.round(sel.mins * 60)) + (sel.tgt > 0 ? ' / target ' + fmtHM(sel.tgt * 60) + (ok ? ' <span class="c-ok">✓</span>' : '') : ' · nessun target');
-  box.innerHTML = '<svg viewBox="0 0 320 128" width="100%" role="img" aria-label="Minuti al giorno negli ultimi 30 giorni">' + g + '</svg>' +
-    '<div class="hc-cap">' + cap + '</div>' +
-    '<div class="hc-leg"><span><i style="background:var(--success)"></i>target raggiunto</span><span><i style="background:var(--accent)"></i>sotto target</span><span><i class="dash"></i>target del giorno</span></div>';
+  let cap = '';
+  if (histPicked >= 0) {
+    const sel = histDays[histPicked];
+    const dl = sel.d.toLocaleDateString('it-IT', { weekday:'short', day:'numeric', month:'short' });
+    const ok = sel.tgt > 0 && sel.mins >= sel.tgt;
+    cap = '<div class="hc-cap"><b>' + dl + '</b> · ' + fmtDur(Math.round(sel.mins * 60)) + (sel.tgt > 0 ? ' / target ' + fmtHM(sel.tgt * 60) + (ok ? ' <span class="c-ok">✓</span>' : '') : ' · nessun target') + '</div>';
+  }
+  box.innerHTML = '<svg viewBox="0 0 320 128" width="100%" role="img" aria-label="Minuti al giorno negli ultimi 30 giorni">' + g + '</svg>' + cap;
 }
 
 function renderHistCurve() {
@@ -1309,9 +1311,9 @@ function renderHistory() {
   list.innerHTML=history.map((s,i) => {
     const d=new Date(s.date);
     return `<div class="history-item" onclick="openEditRecord(${i})">
-      <div><div class="hi-date">${d.toLocaleDateString('it-IT',{weekday:'short',day:'numeric',month:'short'})}</div>
-      <div class="hi-time">${d.toLocaleTimeString('it-IT',{hour:'2-digit',minute:'2-digit'})}${s.completed?'':' · interrotta'}</div></div>
-      <div class="hi-right">${hit(localDate(d))?okIcon:''}<div class="hi-dur">${fmtDur(s.dur)}</div></div>
+      <div class="hi-left">${hit(localDate(d))?okIcon:'<span class="hi-ok-gap"></span>'}<div><div class="hi-date">${d.toLocaleDateString('it-IT',{weekday:'short',day:'numeric',month:'short'})}</div>
+      <div class="hi-time">${d.toLocaleTimeString('it-IT',{hour:'2-digit',minute:'2-digit'})}${s.completed?'':' · interrotta'}</div></div></div>
+      <div class="hi-dur">${fmtDur(s.dur)}</div>
     </div>`;
   }).join('');
 }
