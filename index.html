@@ -122,6 +122,9 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 .hi-date { font-size: 15px; font-weight: 600; color: var(--text); }
 .hi-date::first-letter { text-transform: uppercase; }
 .hi-time { font-size: 13px; color: var(--text3); margin-top: 3px; }
+.hi-right { display: flex; align-items: center; gap: 12px; }
+.hi-ok { width: 24px; height: 24px; border-radius: 50%; background: rgba(134,194,147,0.16); color: var(--success); display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.hi-ok svg { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
 .hi-dur { font-size: 19px; font-weight: 400; color: var(--accent); }
 .history-empty { flex: 1; display: flex; align-items: center; justify-content: center; color: var(--text3); font-size: 15px; text-align: center; padding: 40px 20px; line-height: 1.8; }
 
@@ -1155,12 +1158,17 @@ function renderHistory() {
     <div class="stat-cell"><div class="sv">${fmtDur(total)}</div><div class="sl">totale</div></div>
     <div class="stat-cell"><div class="sv">${fmtDur(todaySecs)||'0'}</div><div class="sl">oggi</div></div>`;
   if (!history.length) { list.innerHTML='<div class="history-empty">Nessuna sessione ancora.<br>Inizia la prima dalla tab Sessioni.</div>'; return; }
+  // giorni in cui la somma delle sessioni raggiunge il target giornaliero
+  const dayTot={};
+  history.forEach(s => { const k=localDate(new Date(s.date)); dayTot[k]=(dayTot[k]||0)+s.dur; });
+  const hit = k => dailyMins>0 && (dayTot[k]||0) >= dailyMins*60;
+  const okIcon = '<span class="hi-ok" role="img" aria-label="Target del giorno raggiunto"><svg viewBox="0 0 24 24"><polyline points="5 12.5 10 17.5 19 7.5"/></svg></span>';
   list.innerHTML=history.map((s,i) => {
     const d=new Date(s.date);
     return `<div class="history-item" onclick="openEditRecord(${i})">
       <div><div class="hi-date">${d.toLocaleDateString('it-IT',{weekday:'short',day:'numeric',month:'short'})}</div>
       <div class="hi-time">${d.toLocaleTimeString('it-IT',{hour:'2-digit',minute:'2-digit'})}${s.completed?'':' · interrotta'}</div></div>
-      <div class="hi-dur">${fmtDur(s.dur)}</div>
+      <div class="hi-right">${hit(localDate(d))?okIcon:''}<div class="hi-dur">${fmtDur(s.dur)}</div></div>
     </div>`;
   }).join('');
 }
