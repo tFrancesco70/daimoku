@@ -249,6 +249,48 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 .login-err { min-height: 18px; font-size: 13px; color: var(--danger); }
 .login-btn { min-height: 54px; border-radius: 27px; border: none; background: var(--accent); color: var(--ink); font-family: inherit; font-size: 16px; font-weight: 700; cursor: pointer; }
 .login-btn:disabled { opacity: 0.5; }
+
+/* note e riordino obiettivi */
+.field textarea { background: var(--bg2); border: 1px solid var(--border2); border-radius: var(--radius-sm); color: var(--text); font-family: inherit; font-size: 16px; line-height: 1.5; min-height: 110px; padding: 12px 14px; outline: none; width: 100%; resize: vertical; user-select: text; -webkit-user-select: text; }
+.field textarea::placeholder { color: #6b6962; }
+.field textarea:focus { border-color: var(--accent); }
+.card-head { display: flex; justify-content: space-between; align-items: center; }
+.goal-move { display: flex; gap: 6px; margin: -6px -4px -6px 0; }
+.goal-move button { width: 40px; height: 40px; border-radius: 50%; border: 1px solid var(--border); background: var(--bg3); color: var(--text2); display: flex; align-items: center; justify-content: center; cursor: pointer; }
+.goal-move button:disabled { opacity: 0.3; cursor: default; }
+.goal-move button:not(:disabled):active { color: var(--accent); border-color: var(--accent2); }
+.goal-move svg { width: 26px; height: 26px; stroke: currentColor; fill: none; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.goal-notes { font-size: 14px; line-height: 1.6; color: var(--text2); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; margin-top: -4px; }
+
+/* ═══ LANDSCAPE ═══ */
+@media (orientation: landscape) {
+  #app { max-width: none; flex-direction: row; }
+  .bottom-nav { order: -1; flex-direction: column; justify-content: center; width: 92px; border-top: none; border-right: 1px solid var(--border); padding: 8px 0; }
+  .nav-btn { flex: 0 0 auto; padding: 12px 0; }
+  .screen { min-width: 0; }
+  #screen-sessions { padding: 16px 28px 20px; gap: 14px; }
+  #screen-sessions::before { font-size: 24px; }
+  .sessions-grid { grid-template-columns: repeat(6, 1fr); }
+  .session-btn { min-height: 76px; padding: 12px 6px; }
+  .session-btn .s-num { font-size: 28px; }
+  .session-btn.day { min-height: 64px; padding: 12px 22px; }
+  #screen-goal > *, #screen-goal-edit .edit-body, #screen-history > * { width: 100%; max-width: 720px; align-self: center; }
+  #screen-history::before, #screen-goal::before { align-self: center; max-width: 720px; width: 100%; }
+  #screen-goal-edit .edit-header { padding-inline: 20px; }
+  #screen-timer.active { display: grid; grid-template-columns: 1fr auto; grid-template-rows: auto 1fr; background: radial-gradient(circle at 35% 55%, rgba(214,181,122,0.075), transparent 55%); }
+  #screen-timer .timer-top { grid-column: 1 / -1; padding: 8px 14px; }
+  #screen-timer .timer-body { grid-column: 1; grid-row: 2; padding: 6px 20px 12px; }
+  #screen-timer .timer-controls { grid-column: 2; grid-row: 2; flex-direction: column; align-self: center; gap: 18px; padding: 0 56px 8px 24px; }
+  .timer-ring-wrap { --ring: min(316px, calc(100vh - 140px), 50vw); }
+  .timer-daily { margin-top: 10px; padding: 6px 16px; }
+  .timer-center { gap: 8px; }
+  #timer-display { font-size: min(58px, calc(var(--ring) * 0.22)); }
+}
+@media (orientation: landscape) and (max-height: 520px) {
+  .ctrl-btn { width: 68px; height: 68px; }
+  .ctrl-btn svg { width: 28px; height: 28px; }
+  .history-stats { margin-inline: 0; }
+}
 </style>
 </head>
 <body>
@@ -320,6 +362,10 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
       <div class="field">
         <label>Nome / intenzione</label>
         <input type="text" id="edit-name" placeholder="es. Kosen-rufu 2026">
+      </div>
+      <div class="field">
+        <label>Note</label>
+        <textarea id="edit-notes" rows="4" placeholder="Appunti, intenzioni, promemoria…"></textarea>
       </div>
       <div class="field">
         <label>Target</label>
@@ -1281,8 +1327,12 @@ function renderGoal() {
         projHTML=`<div class="goal-projection done">Obiettivo raggiunto! 🎉</div>`;
       }
       html+=`<div class="card">
-        <div class="card-title">Obiettivo</div>
-        ${g.name?`<div class="goal-name">${g.name}</div>`:''}
+        <div class="card-head"><div class="card-title">Obiettivo</div>${goals.length>1?`<div class="goal-move">
+          <button onclick="moveGoal(${idx},-1)" aria-label="Sposta su"${idx===0?' disabled':''}><svg viewBox="0 0 24 24"><polyline points="6 15 12 9 18 15"/></svg></button>
+          <button onclick="moveGoal(${idx},1)" aria-label="Sposta giù"${idx===goals.length-1?' disabled':''}><svg viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg></button>
+        </div>`:''}</div>
+        ${g.name?`<div class="goal-name">${esc(g.name)}</div>`:''}
+        ${g.notes?`<div class="goal-notes">${esc(g.notes)}</div>`:''}
         <div>
           <div class="goal-progress-bar"><div class="goal-progress-fill" style="width:${pct}%"></div></div>
           <div class="pct-row"><span class="pct-label">${pct}%</span></div>
@@ -1302,6 +1352,14 @@ function renderGoal() {
   }
 
   scr.innerHTML=html;
+}
+
+function esc(t) { return String(t).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function moveGoal(idx, d) {
+  const j = idx + d;
+  if (j < 0 || j >= goals.length) return;
+  [goals[idx], goals[j]] = [goals[j], goals[idx]];
+  save(); renderGoal();
 }
 
 // ─── DAILY TARGET ─────────────────────────────────────
@@ -1326,6 +1384,7 @@ function openGoalEdit(idx) {
   document.getElementById('btn-annulla-goal').style.display = g ? 'block' : 'none';
   if (g) {
     document.getElementById('edit-name').value=g.name||'';
+    document.getElementById('edit-notes').value=g.notes||'';
     document.getElementById('edit-target-val').value=g.targetVal;
     document.getElementById('edit-target-unit').value=g.targetUnit;
     document.getElementById('edit-start').value=g.startDate;
@@ -1333,7 +1392,7 @@ function openGoalEdit(idx) {
     document.getElementById('edit-pre-h').value=Math.floor((g.preSecs||0)/3600)||'';
     document.getElementById('edit-pre-m').value=Math.floor(((g.preSecs||0)%3600)/60)||'';
   } else {
-    ['edit-name','edit-pre-h','edit-pre-m','edit-end'].forEach(id=>document.getElementById(id).value='');
+    ['edit-name','edit-notes','edit-pre-h','edit-pre-m','edit-end'].forEach(id=>document.getElementById(id).value='');
     document.getElementById('edit-target-val').value='1000000';
     document.getElementById('edit-target-unit').value='daimoku';
     document.getElementById('edit-start').value=localDate(new Date());
@@ -1366,6 +1425,7 @@ function saveGoal() {
   const preM=parseInt(document.getElementById('edit-pre-m').value)||0;
   const g = {
     name: document.getElementById('edit-name').value.trim(),
+    notes: document.getElementById('edit-notes').value.trim(),
     targetVal, targetUnit, startDate, endDate,
     preSecs: preH*3600+preM*60
   };
