@@ -325,6 +325,20 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
   .hist-chart svg, .hc-card svg { max-height: 210px; }
   #screen-history::before, #screen-goal::before { box-sizing: border-box; }
 }
+
+.goal-move button[aria-expanded] { border-color: var(--accent2); color: var(--accent); }
+.goal-collapsed { gap: 10px; padding-top: 12px; padding-bottom: 14px; }
+.goal-collapsed .goal-name { font-size: 16px; margin-top: 2px; }
+.goal-mini { display: flex; align-items: center; gap: 12px; }
+.goal-mini .goal-progress-bar { flex: 1; }
+.btn-row { display: flex; gap: 8px; margin-top: 4px; }
+.btn-row .btn-full { flex: 1; width: auto; }
+.arch-toggle { display: flex; justify-content: space-between; align-items: center; background: none; border: none; color: var(--text2); font-family: inherit; font-size: 14px; font-weight: 600; padding: 14px 4px 6px; cursor: pointer; min-height: 48px; }
+.arch-toggle svg { width: 24px; height: 24px; stroke: currentColor; fill: none; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.arch-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 12px 14px; background: var(--bg2); border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.ar-name { font-weight: 600; font-size: 15px; overflow-wrap: anywhere; }
+.ar-sub { font-size: 12px; color: var(--text3); margin-top: 2px; }
+.arch-row button { background: none; border: 1px solid var(--border2); color: var(--text); font-family: inherit; font-size: 13px; font-weight: 600; min-height: 40px; padding: 0 16px; border-radius: 20px; cursor: pointer; flex-shrink: 0; }
 </style>
 </head>
 <body>
@@ -1255,10 +1269,11 @@ function renderHistChart() {
 
 function renderHistCurve() {
   const box = document.getElementById('hist-curve');
-  if (!goals.length) { box.innerHTML = '<div class="history-empty">Nessun obiettivo.<br>Creane uno nella tab Obiettivo.</div>'; return; }
-  if (histGoalIdx >= goals.length) histGoalIdx = 0;
+  const act = goals.map((x, i) => i).filter(i => !goals[i].archived);
+  if (!act.length) { box.innerHTML = '<div class="history-empty">Nessun obiettivo attivo.<br>Creane uno nella tab Obiettivo.</div>'; return; }
+  if (!act.includes(histGoalIdx)) histGoalIdx = act[0];
   const gl = goals[histGoalIdx];
-  const chips = goals.length > 1 ? '<div class="chips">' + goals.map((x, i) => '<button class="' + (i === histGoalIdx ? 'on' : '') + '" onclick="pickHistGoal(' + i + ')">' + esc(x.name || 'Obiettivo ' + (i + 1)) + '</button>').join('') + '</div>' : '';
+  const chips = act.length > 1 ? '<div class="chips">' + act.map(i => '<button class="' + (i === histGoalIdx ? 'on' : '') + '" onclick="pickHistGoal(' + i + ')">' + esc(goals[i].name || 'Obiettivo ' + (i + 1)) + '</button>').join('') + '</div>' : '';
   const start = new Date(gl.startDate); start.setHours(0,0,0,0);
   const end = new Date(gl.endDate); end.setHours(0,0,0,0);
   const today = new Date(); today.setHours(0,0,0,0);
@@ -1468,11 +1483,15 @@ function renderGoal() {
       <button class="btn-full primary" style="max-width:220px" onclick="openGoalEdit(-1)">Crea obiettivo</button>
     </div>`;
   } else {
-    goals.forEach((g, idx) => {
+    const act = goals.map((g, i) => i).filter(i => !goals[i].archived);
+    if (!act.length) html += `<div class="goal-empty"><p>Nessun obiettivo attivo.</p></div>`;
+    act.forEach((idx, pos) => {
+      const g = goals[idx];
       const targetSecs=goalTargetSecs(g);
       const doneSecs=Math.min(calcGoalDone(g),targetSecs);
       const leftSecs=Math.max(0,targetSecs-doneSecs);
       const pct=Math.min(100,Math.round(doneSecs/targetSecs*100));
+      const col = !!g.collapsed;
       const startD=new Date(g.startDate).toLocaleDateString('it-IT',{day:'numeric',month:'short',year:'numeric'});
       const endD=new Date(g.endDate).toLocaleDateString('it-IT',{day:'numeric',month:'short',year:'numeric'});
       let projHTML='';
@@ -1489,11 +1508,15 @@ function renderGoal() {
       } else {
         projHTML=`<div class="goal-projection done">Obiettivo raggiunto! 🎉</div>`;
       }
-      html+=`<div class="card">
-        <div class="card-head"><div class="card-title">Obiettivo</div>${goals.length>1?`<div class="goal-move">
-          <button onclick="moveGoal(${idx},-1)" aria-label="Sposta su"${idx===0?' disabled':''}><svg viewBox="0 0 24 24"><polyline points="6 15 12 9 18 15"/></svg></button>
-          <button onclick="moveGoal(${idx},1)" aria-label="Sposta giù"${idx===goals.length-1?' disabled':''}><svg viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg></button>
-        </div>`:''}</div>
+      const arrows = act.length>1 ? `
+          <button onclick="moveGoal(${idx},-1)" aria-label="Sposta su"${pos===0?' disabled':''}><svg viewBox="0 0 24 24"><polyline points="6 15 12 9 18 15"/></svg></button>
+          <button onclick="moveGoal(${idx},1)" aria-label="Sposta giù"${pos===act.length-1?' disabled':''}><svg viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg></button>` : '';
+      const toggle = `<button onclick="toggleGoal(${idx})" aria-label="${col?'Espandi':'Comprimi'}" aria-expanded="${!col}">${col
+        ? '<svg viewBox="0 0 24 24"><polyline points="6 9 12 3 18 9"/><polyline points="6 15 12 21 18 15"/></svg>'
+        : '<svg viewBox="0 0 24 24"><polyline points="6 3 12 9 18 3"/><polyline points="6 21 12 15 18 21"/></svg>'}</button>`;
+      html+=`<div class="card${col?' goal-collapsed':''}">
+        <div class="card-head"><div><div class="card-title">Obiettivo</div>${col&&g.name?`<div class="goal-name">${esc(g.name)}</div>`:''}</div><div class="goal-move">${arrows}${toggle}</div></div>
+        ${col ? `<div class="goal-mini"><div class="goal-progress-bar"><div class="goal-progress-fill" style="width:${pct}%"></div></div><span class="pct-label">${pct}%</span></div>` : `
         ${g.name?`<div class="goal-name">${esc(g.name)}</div>`:''}
         ${g.notes?`<div class="goal-notes">${esc(g.notes)}</div>`:''}
         <div>
@@ -1508,10 +1531,16 @@ function renderGoal() {
           <div class="goal-date-block end"><span class="gd-label">Obiettivo</span><span class="gd-val">${endD}</span></div>
         </div>
         ${projHTML}
-        <button class="btn-full" style="margin-top:4px" onclick="openGoalEdit(${idx})">Modifica</button>
+        <div class="btn-row"><button class="btn-full" onclick="openGoalEdit(${idx})">Modifica</button><button class="btn-full" onclick="archiveGoal(${idx})">Archivia</button></div>`}
       </div>`;
     });
     html+=`<button class="btn-full primary" onclick="openGoalEdit(-1)">+ Nuovo obiettivo</button>`;
+    const arch = goals.map((g, i) => i).filter(i => goals[i].archived);
+    if (arch.length) {
+      const open = localStorage.getItem('dmk2_archopen') === '1';
+      html += `<button class="arch-toggle" onclick="toggleArchived()" aria-expanded="${open}"><span>Archiviati · ${arch.length}</span><svg viewBox="0 0 24 24">${open?'<polyline points="6 15 12 9 18 15"/>':'<polyline points="6 9 12 15 18 9"/>'}</svg></button>`;
+      if (open) arch.forEach(i => { const g = goals[i]; html += `<div class="arch-row"><div><div class="ar-name">${esc(g.name || 'Obiettivo')}</div><div class="ar-sub">${g.archivedPct != null ? g.archivedPct + '%' : ''}</div></div><button onclick="restoreGoal(${i})">Ripristina</button></div>`; });
+    }
   }
 
   scr.innerHTML=html;
@@ -1519,11 +1548,21 @@ function renderGoal() {
 
 function esc(t) { return String(t).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 function moveGoal(idx, d) {
-  const j = idx + d;
+  let j = idx + d;
+  while (j >= 0 && j < goals.length && goals[j].archived) j += d;     // salta gli archiviati
   if (j < 0 || j >= goals.length) return;
   [goals[idx], goals[j]] = [goals[j], goals[idx]];
   save(); renderGoal();
 }
+function toggleGoal(idx) { goals[idx].collapsed = !goals[idx].collapsed; if (!goals[idx].collapsed) delete goals[idx].collapsed; save(); renderGoal(); }
+function archiveGoal(idx) {
+  const g = goals[idx];
+  g.archivedPct = Math.min(100, Math.round(Math.min(calcGoalDone(g), goalTargetSecs(g)) / goalTargetSecs(g) * 100));
+  g.archived = true; delete g.collapsed;
+  save(); renderGoal(); showToast('Obiettivo archiviato');
+}
+function restoreGoal(idx) { delete goals[idx].archived; delete goals[idx].archivedPct; save(); renderGoal(); showToast('Obiettivo ripristinato'); }
+function toggleArchived() { localStorage.setItem('dmk2_archopen', localStorage.getItem('dmk2_archopen') === '1' ? '0' : '1'); renderGoal(); }
 
 // ─── DAILY TARGET ─────────────────────────────────────
 function openDailyEdit() {
@@ -1593,7 +1632,7 @@ function saveGoal() {
     targetVal, targetUnit, startDate, endDate,
     preSecs: preH*3600+preM*60
   };
-  if (editingGoalIdx >= 0) goals[editingGoalIdx] = g;
+  if (editingGoalIdx >= 0) { const o = goals[editingGoalIdx]; if (o.collapsed) g.collapsed = true; if (o.archived) { g.archived = true; g.archivedPct = o.archivedPct; } goals[editingGoalIdx] = g; }
   else goals.push(g);
   save(); showToast('Obiettivo salvato'); showScreen('goal');
 }
